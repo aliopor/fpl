@@ -13,8 +13,13 @@ DATA_PATH = "data/fpl_history.csv"
 PREDICTIONS_PATH = "data/predictions.csv"
 
 
-@st.cache_data
-def load_data(path: str) -> pd.DataFrame:
+def _file_version(path: str) -> int:
+    p = Path(path)
+    return p.stat().st_mtime_ns if p.exists() else -1
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_data(path: str, _version: int) -> pd.DataFrame:
     df = pd.read_csv(path)
     df.columns = [c.strip() for c in df.columns]
     df["Season"] = df["Season"].astype(str).str.strip()
@@ -36,8 +41,8 @@ def load_data(path: str) -> pd.DataFrame:
     return df
 
 
-@st.cache_data
-def load_predictions(path: str) -> pd.DataFrame:
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_predictions(path: str, _version: int) -> pd.DataFrame:
     pred = pd.read_csv(path)
     pred.columns = [c.strip() for c in pred.columns]
     pred["Season"] = pred["Season"].astype(str).str.strip()
@@ -57,7 +62,7 @@ def calc_table_height(num_rows: int) -> int:
 
 
 try:
-    df = load_data(DATA_PATH)
+    df = load_data(DATA_PATH, _file_version(DATA_PATH))
 except FileNotFoundError:
     st.error(f"Could not find `{DATA_PATH}`. Add your CSV there and refresh.")
     st.stop()
@@ -97,6 +102,11 @@ selected_managers = st.sidebar.multiselect(
     options=all_managers,
     default=[],
 )
+
+st.sidebar.divider()
+if st.sidebar.button("🔄 Refresh Data", use_container_width=True):
+    st.cache_data.clear()
+    st.rerun()
 
 filtered_df = season_df[
     (season_df["Gameweek"] >= gw_min) & (season_df["Gameweek"] <= gw_max)
@@ -174,7 +184,7 @@ pred_path = Path(PREDICTIONS_PATH)
 likely_winner_name = "—"
 likely_winner_delta = "No simulation data"
 if pred_path.exists():
-    pred_df_kpi = load_predictions(PREDICTIONS_PATH)
+    pred_df_kpi = load_predictions(PREDICTIONS_PATH, _file_version(PREDICTIONS_PATH))
     season_preds_kpi = pred_df_kpi[
         (pred_df_kpi["Season"] == selected_season) & (pred_df_kpi["Position"] == 1)
     ]
@@ -473,7 +483,7 @@ with tab_sim:
     pred_path = Path(PREDICTIONS_PATH)
 
     if pred_path.exists():
-        pred_df = load_predictions(PREDICTIONS_PATH)
+        pred_df = load_predictions(PREDICTIONS_PATH, _file_version(PREDICTIONS_PATH))
         season_preds = pred_df[pred_df["Season"] == selected_season].copy()
 
         if not season_preds.empty:
