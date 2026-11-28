@@ -30,7 +30,7 @@ def load_data(path: str) -> pd.DataFrame:
         "event_transfers_cost",
     ]:
         if col in df.columns:
-            if df[col].dtype == object:
+            if not pd.api.types.is_numeric_dtype(df[col]):
                 df[col] = df[col].astype(str).str.replace(",", "", regex=False)
             df[col] = pd.to_numeric(df[col], errors="coerce")
     return df
