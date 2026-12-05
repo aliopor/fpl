@@ -64,6 +64,15 @@ def load_predictions(path: str, _version: int) -> pd.DataFrame:
     return pred
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def build_full_predictions_csv(path: str, _version: int) -> bytes:
+    full_pred = load_predictions(path, _version).sort_values(
+        ["Season", "Gameweek", "Player", "Position"],
+        ascending=[True, True, True, True],
+    )
+    return full_pred.to_csv(index=False).encode("utf-8")
+
+
 def calc_table_height(num_rows: int) -> int:
     """Return exact pixel height so all rows fit without vertical scrolling."""
     return int((num_rows + 1) * 35 + 12)
@@ -110,11 +119,6 @@ selected_managers = st.sidebar.multiselect(
     options=all_managers,
     default=[],
 )
-
-st.sidebar.divider()
-if st.sidebar.button("🔄 Refresh Data", use_container_width=True):
-    st.cache_data.clear()
-    st.rerun()
 
 filtered_df = season_df[
     (season_df["Gameweek"] >= gw_min) & (season_df["Gameweek"] <= gw_max)
@@ -490,10 +494,24 @@ with tab_matrices:
     )
 
 with tab_sim:
-    st.subheader(f"Monte Carlo Season Finish Probabilities — {selected_season}")
     pred_path = Path(PREDICTIONS_PATH)
+    sim_header_col, sim_dl_col = st.columns([3, 1], vertical_alignment="center")
+    with sim_header_col:
+        st.subheader(f"Monte Carlo Season Finish Probabilities — {selected_season}")
 
     if pred_path.exists():
+        with sim_dl_col:
+            st.download_button(
+                label="📥 Download Full Predictions (CSV)",
+                data=build_full_predictions_csv(
+                    PREDICTIONS_PATH, _file_version(PREDICTIONS_PATH)
+                ),
+                file_name="predictions.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="download_predictions_csv",
+            )
+
         pred_df = load_predictions(PREDICTIONS_PATH, _file_version(PREDICTIONS_PATH))
         season_preds = pred_df[pred_df["Season"] == selected_season].copy()
 
