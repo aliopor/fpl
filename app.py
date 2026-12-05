@@ -42,6 +42,14 @@ def load_data(path: str, _version: int) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def build_full_csv(path: str, _version: int) -> bytes:
+    full_df = load_data(path, _version).sort_values(
+        ["Season", "Gameweek", "total_points"], ascending=[True, True, False]
+    )
+    return full_df.to_csv(index=False).encode("utf-8")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def load_predictions(path: str, _version: int) -> pd.DataFrame:
     pred = pd.read_csv(path)
     pred.columns = [c.strip() for c in pred.columns]
@@ -691,7 +699,21 @@ with tab_alltime:
     )
 
 with tab_raw:
-    st.subheader("Filtered Gameweek Records")
+    header_col, dl_col = st.columns([3, 1], vertical_alignment="center")
+    with header_col:
+        st.subheader("Filtered Gameweek Records")
+        st.caption(
+            f"Showing {len(filtered_df):,} filtered records out of {len(df):,} total records across all seasons."
+        )
+    with dl_col:
+        st.download_button(
+            label="📥 Download Full Dataset (CSV)",
+            data=build_full_csv(DATA_PATH, _file_version(DATA_PATH)),
+            file_name="fpl_history.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
     st.dataframe(
         filtered_df.sort_values(
             ["Season", "Gameweek", "total_points"], ascending=[True, True, False]
