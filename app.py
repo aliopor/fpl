@@ -414,6 +414,9 @@ with tab_overview:
             hide_index=True,
             use_container_width=True,
             height=calc_table_height(len(form_df)),
+            column_config={
+                "Manager": st.column_config.TextColumn("Manager", pinned=True),
+            },
         )
 
 with tab_matrices:
