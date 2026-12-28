@@ -1,4 +1,8 @@
+from datetime import datetime, timezone
+import json
 from pathlib import Path
+import subprocess
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -11,11 +15,76 @@ st.set_page_config(
 
 DATA_PATH = "data/fpl_history.csv"
 PREDICTIONS_PATH = "data/predictions.csv"
+LAST_UPDATED_PATH = "data/last_updated.json"
+DISPLAY_TIMEZONE = "Australia/Sydney"
 
 
 def _file_version(path: str) -> int:
     p = Path(path)
     return p.stat().st_mtime_ns if p.exists() else -1
+
+
+def _parse_utc_timestamp(value: str) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _format_display_timestamp(dt_utc: datetime) -> str:
+    try:
+        local_dt = dt_utc.astimezone(ZoneInfo(DISPLAY_TIMEZONE))
+    except ZoneInfoNotFoundError:
+        local_dt = dt_utc.astimezone(timezone.utc)
+    day = local_dt.day
+    hour_12 = local_dt.hour % 12 or 12
+    am_pm = "AM" if local_dt.hour < 12 else "PM"
+    tz_abbr = local_dt.tzname() or "UTC"
+    return f"{day} {local_dt.strftime('%b %Y')}, {hour_12}:{local_dt.strftime('%M')} {am_pm} {tz_abbr}"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_last_updated_label(
+    meta_path: str, _meta_version: int, _data_version: int, _pred_version: int
+) -> str | None:
+    dt_utc: datetime | None = None
+
+    p = Path(meta_path)
+    if p.exists():
+        try:
+            payload = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and payload.get("last_updated_utc"):
+                dt_utc = _parse_utc_timestamp(str(payload["last_updated_utc"]))
+        except (OSError, json.JSONDecodeError):
+            dt_utc = None
+
+    if dt_utc is None:
+        try:
+            res = subprocess.run(
+                ["git", "log", "-1", "--format=%cI", "--", DATA_PATH, PREDICTIONS_PATH],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                dt_utc = _parse_utc_timestamp(res.stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            dt_utc = None
+
+    if dt_utc is None:
+        mtimes = [
+            Path(path).stat().st_mtime
+            for path in (DATA_PATH, PREDICTIONS_PATH)
+            if Path(path).exists()
+        ]
+        if mtimes:
+            dt_utc = datetime.fromtimestamp(max(mtimes), tz=timezone.utc)
+
+    return _format_display_timestamp(dt_utc) if dt_utc is not None else None
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -182,7 +251,16 @@ standings = standings.merge(bench_season, on="playerName", how="left")
 
 # --- Header & KPIs ---
 st.title(f"⚽ FPL Windlab League Dashboard — {selected_season}")
-st.caption(f"Showing Gameweeks {gw_min}–{gw_max} (Latest: GW {latest_gw})")
+last_updated_str = get_last_updated_label(
+    LAST_UPDATED_PATH,
+    _file_version(LAST_UPDATED_PATH),
+    _file_version(DATA_PATH),
+    _file_version(PREDICTIONS_PATH),
+)
+caption_parts = [f"Showing Gameweeks {gw_min}–{gw_max} (Latest: GW {latest_gw})"]
+if last_updated_str:
+    caption_parts.append(f"Data last updated: {last_updated_str}")
+st.caption(" · ".join(caption_parts))
 
 leader = standings.iloc[0]
 second_gap = (

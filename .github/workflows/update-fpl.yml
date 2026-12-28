@@ -41,6 +41,8 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to data files."
           else
+            python -c "from datetime import datetime, timezone; import json; from pathlib import Path; Path('data/last_updated.json').write_text(json.dumps({'last_updated_utc': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}, indent=2) + '\n', encoding='utf-8')"
+            git add data/last_updated.json
             git commit -m "chore(fpl): refresh 2026-2027 scores and season predictions"
             git push
           fi

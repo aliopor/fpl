@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+import json
 from pathlib import Path
 import time
 import pandas as pd
@@ -6,6 +8,7 @@ import requests
 LEAGUE_ID = 752891
 SEASON = "2026-2027"
 OUTPUT_CSV = Path("data/fpl_history.csv")
+LAST_UPDATED_PATH = Path("data/last_updated.json")
 OVERWRITE_ONLY_ACTIVE_SEASON = True
 
 HEADERS = {
@@ -100,6 +103,14 @@ def download_season_scores(league_id: int, season: str) -> pd.DataFrame:
     return scores_df
 
 
+def write_last_updated(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "last_updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def save_scores(new_season_df: pd.DataFrame, output_path: Path, overwrite_only_season: bool) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -113,8 +124,18 @@ def save_scores(new_season_df: pd.DataFrame, output_path: Path, overwrite_only_s
     else:
         final_df = new_season_df
 
-    final_df.to_csv(output_path, index=False)
-    print(f"Saved {len(new_season_df)} rows for {SEASON} to {output_path} (total rows: {len(final_df)}).")
+    new_csv = final_df.to_csv(index=False).replace("\r\n", "\n")
+    old_csv = (
+        output_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if output_path.exists()
+        else None
+    )
+    if new_csv != old_csv:
+        final_df.to_csv(output_path, index=False)
+        write_last_updated(output_path.parent / LAST_UPDATED_PATH.name)
+        print(f"Saved {len(new_season_df)} rows for {SEASON} to {output_path} (total rows: {len(final_df)}).")
+    else:
+        print(f"No changes for {SEASON} in {output_path}; skipping write.")
 
 
 if __name__ == "__main__":

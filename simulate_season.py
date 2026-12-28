@@ -1,6 +1,16 @@
+from datetime import datetime, timezone
+import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
+
+
+def write_last_updated(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "last_updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def run_fpl_bayessim_v3(
@@ -162,12 +172,24 @@ def run_fpl_bayessim_v3(
         ["Season", "Gameweek", "Player", "Position"],
         ascending=[True, True, True, True],
     ).reset_index(drop=True)
-    final_df.to_csv(out_path, index=False)
 
-    print(
-        f"Simulated {current_season} after GW{latest_gw} ({n_remaining} GWs left) -> "
-        f"saved {len(gw_predictions_df)} rows ({len(final_df)} total in {out_path})."
+    new_csv = final_df.to_csv(index=False).replace("\r\n", "\n")
+    old_csv = (
+        out_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if out_path.exists()
+        else None
     )
+    if new_csv != old_csv:
+        final_df.to_csv(out_path, index=False)
+        write_last_updated(out_path.parent / "last_updated.json")
+        print(
+            f"Simulated {current_season} after GW{latest_gw} ({n_remaining} GWs left) -> "
+            f"saved {len(gw_predictions_df)} rows ({len(final_df)} total in {out_path})."
+        )
+    else:
+        print(
+            f"No prediction changes for {current_season} after GW{latest_gw}; skipping write."
+        )
     return gw_predictions_df
 
 
